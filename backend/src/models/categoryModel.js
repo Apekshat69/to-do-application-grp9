@@ -7,7 +7,7 @@ const categoryModel = {
               COUNT(t.id)::int AS task_count,
               COUNT(CASE WHEN t.status = 'Completed' THEN 1 END)::int AS completed_count
        FROM categories c
-       LEFT JOIN tasks t ON t.category_id = c.id
+       LEFT JOIN tasks t ON t.category_id = c.id AND t.deleted_at IS NULL
        WHERE c.user_id = $1
        GROUP BY c.id
        ORDER BY c.id ASC`,

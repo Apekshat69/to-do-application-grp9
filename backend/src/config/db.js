@@ -232,17 +232,50 @@ function handleMemoryQuery(text, params = []) {
     return { rows: [newCat] };
   }
 
-  // Tasks: findByUserId
-  if (q.includes('FROM tasks t') && q.includes('WHERE t.user_id = $1')) {
+  // Tasks: findTrashByUserId (MUST come before generic findByUserId)
+  if (q.includes('FROM tasks t') && q.includes('WHERE t.user_id = $1 AND t.deleted_at IS NOT NULL')) {
     const uid = parseInt(params[0], 10);
-    const tasks = memoryTasks.filter((t) => t.user_id === uid);
+    let tasks = memoryTasks.filter((t) => t.user_id === uid && Boolean(t.deleted_at));
+    let pIdx = 1;
+    if (q.includes('AND t.priority = $')) {
+      const prio = params[pIdx++];
+      tasks = tasks.filter((t) => t.priority === prio);
+    }
+    if (q.includes('AND LOWER(c.name) = LOWER($')) {
+      const cat = String(params[pIdx++]).toLowerCase();
+      tasks = tasks.filter((t) => (t.category_name || '').toLowerCase() === cat);
+    }
+    if (q.includes('t.title ILIKE $')) {
+      const term = String(params[pIdx++]).replace(/%/g, '').toLowerCase();
+      tasks = tasks.filter(
+        (t) =>
+          (t.title && t.title.toLowerCase().includes(term)) ||
+          (t.description && t.description.toLowerCase().includes(term))
+      );
+    }
+    tasks.sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at) || b.id - a.id);
     return { rows: tasks };
   }
 
-  // Tasks: findById (with optional user_id ownership check)
+  // Tasks: findByUserId (active only)
+  if (q.includes('FROM tasks t') && q.includes('WHERE t.user_id = $1')) {
+    const uid = parseInt(params[0], 10);
+    const tasks = memoryTasks.filter((t) => t.user_id === uid && !t.deleted_at);
+    return { rows: tasks };
+  }
+
+  // Tasks: findAnyById (includes trashed)
+  if (q.startsWith('SELECT') && q.includes('FROM tasks') && q.includes('WHERE id = $1 AND user_id = $2') && q.includes('deleted_at')) {
+    const tid = parseInt(params[0], 10);
+    const uid = parseInt(params[1], 10);
+    const task = memoryTasks.find((t) => t.id === tid && t.user_id === uid);
+    return { rows: task ? [task] : [] };
+  }
+
+  // Tasks: findById (active only, with optional user_id ownership check)
   if (q.includes('FROM tasks t') && q.includes('WHERE t.id = $1')) {
     const tid = parseInt(params[0], 10);
-    let task = memoryTasks.find((t) => t.id === tid);
+    let task = memoryTasks.find((t) => t.id === tid && !t.deleted_at);
     if (task && q.includes('AND t.user_id = $2') && params.length > 1) {
       const uid = parseInt(params[1], 10);
       if (task.user_id !== uid) {
@@ -252,9 +285,9 @@ function handleMemoryQuery(text, params = []) {
     return { rows: task ? [task] : [] };
   }
 
-  // Admin Tasks: getAllTasksForAdmin
-  if (q.includes('FROM tasks t') && q.includes('WHERE 1=1')) {
-    let tasks = [...memoryTasks];
+  // Admin Tasks: getAllTasksForAdmin (active only)
+  if (q.includes('FROM tasks t') && (q.includes('WHERE 1=1') || q.includes('WHERE t.deleted_at IS NULL'))) {
+    let tasks = memoryTasks.filter((t) => !t.deleted_at);
     if (q.includes('AND t.user_id = $') && params.length > 0) {
       const uid = parseInt(params[0], 10);
       tasks = tasks.filter((t) => t.user_id === uid);
@@ -272,10 +305,10 @@ function handleMemoryQuery(text, params = []) {
     return { rows: populated };
   }
 
-  // Tasks: stats
+  // Tasks: stats (active only)
   if (q.includes('COUNT(*)::int AS total')) {
     const uid = parseInt(params[0], 10);
-    const userTasks = memoryTasks.filter((t) => t.user_id === uid);
+    const userTasks = memoryTasks.filter((t) => t.user_id === uid && !t.deleted_at);
     const todayStr = new Date().toISOString().split('T')[0];
     const total = userTasks.length;
     const completed = userTasks.filter((t) => t.status === 'Completed').length;
@@ -311,13 +344,36 @@ function handleMemoryQuery(text, params = []) {
       due_date: params[6] || null,
       created_at: new Date(),
       updated_at: new Date(),
+      deleted_at: null,
       category_name: 'Work',
     };
     memoryTasks.unshift(newTask);
     return { rows: [newTask] };
   }
 
-  // Tasks: update (with strict user ownership verification)
+  // Tasks: softDelete
+  if (q.startsWith('UPDATE tasks') && q.includes('SET deleted_at = CURRENT_TIMESTAMP')) {
+    const tid = parseInt(params[0], 10);
+    const uid = parseInt(params[1], 10);
+    const task = memoryTasks.find((t) => t.id === tid && t.user_id === uid && !t.deleted_at);
+    if (!task) return { rows: [] };
+    task.deleted_at = new Date();
+    task.updated_at = new Date();
+    return { rows: [{ id: task.id, title: task.title, deleted_at: task.deleted_at }] };
+  }
+
+  // Tasks: restore
+  if (q.startsWith('UPDATE tasks') && q.includes('SET deleted_at = NULL')) {
+    const tid = parseInt(params[0], 10);
+    const uid = parseInt(params[1], 10);
+    const task = memoryTasks.find((t) => t.id === tid && t.user_id === uid && Boolean(t.deleted_at));
+    if (!task) return { rows: [] };
+    task.deleted_at = null;
+    task.updated_at = new Date();
+    return { rows: [{ id: task.id }] };
+  }
+
+  // Tasks: update (active only, with strict user ownership verification)
   if (q.startsWith('UPDATE tasks SET')) {
     let tid;
     let uid = null;
@@ -328,7 +384,7 @@ function handleMemoryQuery(text, params = []) {
       tid = parseInt(params[params.length - 1], 10);
     }
 
-    const task = memoryTasks.find((t) => t.id === tid);
+    const task = memoryTasks.find((t) => t.id === tid && !t.deleted_at);
     if (!task || (uid !== null && task.user_id !== uid)) {
       return { rows: [] };
     }
@@ -354,7 +410,32 @@ function handleMemoryQuery(text, params = []) {
     return { rows: [{ id: task.id }] };
   }
 
-  // Tasks: delete (with strict user ownership verification)
+  // Tasks: permanentDelete (trashed only)
+  if (q.startsWith('DELETE FROM tasks') && q.includes('WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL')) {
+    const tid = parseInt(params[0], 10);
+    const uid = parseInt(params[1], 10);
+    const idx = memoryTasks.findIndex((t) => t.id === tid && t.user_id === uid && Boolean(t.deleted_at));
+    if (idx !== -1) {
+      const removed = memoryTasks.splice(idx, 1);
+      return { rows: removed };
+    }
+    return { rows: [] };
+  }
+
+  // Tasks: emptyTrash
+  if (q.startsWith('DELETE FROM tasks') && q.includes('WHERE user_id = $1 AND deleted_at IS NOT NULL')) {
+    const uid = parseInt(params[0], 10);
+    let count = 0;
+    for (let i = memoryTasks.length - 1; i >= 0; i--) {
+      if (memoryTasks[i].user_id === uid && Boolean(memoryTasks[i].deleted_at)) {
+        memoryTasks.splice(i, 1);
+        count++;
+      }
+    }
+    return { rowCount: count };
+  }
+
+  // Tasks: delete (admin/direct, with strict user ownership verification)
   if (q.startsWith('DELETE FROM tasks WHERE id = $1')) {
     const tid = parseInt(params[0], 10);
     const uid = (q.includes('AND user_id = $2') && params.length > 1) ? parseInt(params[1], 10) : null;
@@ -366,12 +447,12 @@ function handleMemoryQuery(text, params = []) {
     return { rows: [] };
   }
 
-  // Tasks: clear completed
+  // Tasks: clear completed (active only)
   if (q.includes("WHERE user_id = $1 AND status = 'Completed'")) {
     const uid = parseInt(params[0], 10);
     let count = 0;
     for (let i = memoryTasks.length - 1; i >= 0; i--) {
-      if (memoryTasks[i].user_id === uid && memoryTasks[i].status === 'Completed') {
+      if (memoryTasks[i].user_id === uid && memoryTasks[i].status === 'Completed' && !memoryTasks[i].deleted_at) {
         memoryTasks.splice(i, 1);
         count++;
       }
