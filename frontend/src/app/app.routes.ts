@@ -3,6 +3,7 @@ import { authGuard } from './guards/auth.guard';
 import { adminGuard } from './guards/admin.guard';
 import { DashboardComponent } from './components/pages/dashboard/dashboard.component';
 import { TaskListComponent } from './components/pages/task-list/task-list.component';
+import { TrashComponent } from './components/pages/trash/trash.component';
 import { CategoriesComponent } from './components/pages/categories/categories.component';
 import { SettingsComponent } from './components/pages/settings/settings.component';
 import { LoginComponent } from './components/pages/login/login.component';
@@ -20,6 +21,7 @@ export const routes: Routes = [
   // User Portal Routes
   { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard] },
   { path: 'tasks', component: TaskListComponent, canActivate: [authGuard] },
+  { path: 'trash', component: TrashComponent, canActivate: [authGuard] },
   { path: 'categories', component: CategoriesComponent, canActivate: [authGuard] },
   { path: 'settings', component: SettingsComponent, canActivate: [authGuard] },
 

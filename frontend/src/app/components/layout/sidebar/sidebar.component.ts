@@ -101,6 +101,27 @@ import { TaskCategory } from '../../../models/task.model';
             </span>
           </a>
 
+
+<!-- Trash -->
+<a
+  routerLink="/trash"
+  routerLinkActive="bg-purple-50 text-[#5243E4] font-bold"
+  (click)="onNavClick()"
+  class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+>
+  <div class="flex items-center gap-2.5">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        d="M3 6h18M8 6V4h8v2m-9 0l1 14h8l1-14M10 11v5m4-5v5"
+      ></path>
+    </svg>
+    <span>Trash</span>
+  </div>
+</a>
+
           <!-- Categories -->
           <a
             routerLink="/categories"

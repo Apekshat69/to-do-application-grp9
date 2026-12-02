@@ -1,0 +1,188 @@
+
+<div class="trash-page">
+
+  <!-- Trash Header -->
+  <section class="trash-header">
+
+    <div class="header-left">
+      <div class="trash-icon">
+        🗑️
+      </div>
+
+      <div>
+        <h1>Trash</h1>
+        <p>
+          View and manage your deleted tasks.
+          Restore them if needed or remove permanently.
+        </p>
+      </div>
+    </div>
+
+    <button
+      class="empty-trash-btn"
+      (click)="emptyTrash()"
+      [disabled]="trashedTasks.length === 0">
+
+      🗑 Empty Trash
+
+    </button>
+
+  </section>
+
+
+  <!-- Deleted Tasks Section -->
+  @if (trashedTasks.length > 0) {
+
+    <section class="tasks-container">
+
+      <div class="tasks-toolbar">
+
+        <h2>
+          <span class="purple-dot"></span>
+          Deleted Tasks ({{ trashedTasks.length }})
+        </h2>
+
+        <input
+          type="text"
+          class="search-input"
+          placeholder="🔍 Search trashed tasks..."
+          [(ngModel)]="searchText">
+
+      </div>
+
+
+      <!-- Bulk Actions -->
+      @if (selectedIds.length > 0) {
+        <div class="bulk-actions">
+          <span>{{ selectedIds.length }} selected</span>
+
+          <button class="restore-btn" (click)="restoreSelected()">
+            ↶ Restore Selected
+          </button>
+        </div>
+      }
+
+
+      <!-- Task Table -->
+      @if (filteredTasks.length > 0) {
+
+        <div class="table-wrapper">
+
+          <table>
+
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    [checked]="allVisibleSelected"
+                    (change)="toggleAll($event)">
+                </th>
+
+                <th>Task Title</th>
+                <th>Category</th>
+                <th>Priority</th>
+                <th>Deleted On</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+
+            <tbody>
+
+              @for (task of filteredTasks; track task.id) {
+
+                <tr>
+
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="selectedIds.includes(task.id)"
+                      (change)="toggleSelection(task.id, $event)">
+                  </td>
+
+                  <td class="task-title">
+                    {{ task.title }}
+                  </td>
+
+                  <td>
+                    <span class="category-badge"
+                      [ngClass]="task.category.toLowerCase()">
+                      {{ task.category }}
+                    </span>
+                  </td>
+
+                  <td>
+                    <span class="priority-badge"
+                      [ngClass]="task.priority.toLowerCase()">
+                      {{ task.priority }}
+                    </span>
+                  </td>
+
+                  <td class="deleted-date">
+                    {{ task.deletedOn }}
+                  </td>
+
+                  <td class="action-buttons">
+
+                    <button
+                      class="restore-btn"
+                      (click)="restoreTask(task.id)">
+                      ↶ Restore
+                    </button>
+
+                    <button
+                      class="delete-btn"
+                      (click)="deleteTask(task.id)">
+                      🗑 Delete
+                    </button>
+
+                  </td>
+
+                </tr>
+
+              }
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+      } @else {
+
+        <div class="no-results">
+          No tasks match your search.
+        </div>
+
+      }
+
+    </section>
+
+  }
+
+
+  <!-- Empty Trash State -->
+  @if (trashedTasks.length === 0) {
+
+    <section class="empty-state">
+
+      <div class="empty-illustration">
+        🗑️
+        <span>✦</span>
+      </div>
+
+      <div class="empty-content">
+        <h2>Your Trash is Empty!</h2>
+        <p>Deleted tasks will appear here.</p>
+      </div>
+
+      <a routerLink="/tasks" class="go-tasks-btn">
+        ↶ Go to My Tasks
+      </a>
+
+    </section>
+
+  }
+
+</div>
