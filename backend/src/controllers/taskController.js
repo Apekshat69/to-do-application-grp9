@@ -263,17 +263,120 @@ const taskController = {
   async deleteTask(req, res, next) {
     try {
       const { id } = req.params;
-      const deleted = await taskModel.delete(id, req.user.id);
-      if (!deleted) {
+      const existing = await taskModel.findAnyById(id, req.user.id);
+      if (!existing) {
         return res.status(404).json({
           success: false,
           message: 'Task not found or access denied.',
         });
       }
 
+      if (existing.deleted_at) {
+        return res.status(400).json({
+          success: false,
+          message: 'Task is already in Trash.',
+        });
+      }
+
+      const deleted = await taskModel.softDelete(id, req.user.id);
       res.status(200).json({
         success: true,
-        message: `Deleted "${deleted.title}"`,
+        message: `Moved "${deleted.title}" to Trash.`,
+        task: {
+          id: String(deleted.id),
+          title: deleted.title,
+          deletedAt: new Date(deleted.deleted_at).toISOString(),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async getTrash(req, res, next) {
+    try {
+      const filters = {
+        search: req.query.search,
+        priority: req.query.priority,
+        category: req.query.category,
+      };
+      const tasks = await taskModel.findTrashByUserId(req.user.id, filters);
+      res.status(200).json({
+        success: true,
+        tasks,
+        count: tasks.length,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async restoreTask(req, res, next) {
+    try {
+      const { id } = req.params;
+      const existing = await taskModel.findAnyById(id, req.user.id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: 'Task not found or access denied.',
+        });
+      }
+
+      if (!existing.deleted_at) {
+        return res.status(400).json({
+          success: false,
+          message: 'Task is not in Trash and cannot be restored.',
+        });
+      }
+
+      const restored = await taskModel.restore(id, req.user.id);
+      res.status(200).json({
+        success: true,
+        message: `Task "${restored.title}" restored successfully!`,
+        task: restored,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async permanentDeleteTask(req, res, next) {
+    try {
+      const { id } = req.params;
+      const existing = await taskModel.findAnyById(id, req.user.id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: 'Task not found or access denied.',
+        });
+      }
+
+      if (!existing.deleted_at) {
+        return res.status(400).json({
+          success: false,
+          message: 'Task must be moved to Trash before it can be permanently deleted.',
+        });
+      }
+
+      const deleted = await taskModel.permanentDelete(id, req.user.id);
+      res.status(200).json({
+        success: true,
+        message: `Permanently deleted "${deleted.title}".`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async emptyTrash(req, res, next) {
+    try {
+      const count = await taskModel.emptyTrash(req.user.id);
+      res.status(200).json({
+        success: true,
+        message: count > 0
+          ? `Trash emptied (${count} task(s) permanently deleted).`
+          : 'Trash is already empty.',
+        deletedCount: count,
       });
     } catch (error) {
       next(error);

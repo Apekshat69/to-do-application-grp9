@@ -114,10 +114,22 @@ const validateProfile = (req, res, next) => {
   next();
 };
 
+const validateTaskId = (req, res, next) => {
+  const { id } = req.params;
+  if (!id || !/^\d+$/.test(String(id)) || parseInt(id, 10) <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid task ID. Task ID must be a positive integer.',
+    });
+  }
+  next();
+};
+
 module.exports = {
   validateRegister,
   validateLogin,
   validateTask,
+  validateTaskId,
   validateCategory,
   validateProfile,
 };

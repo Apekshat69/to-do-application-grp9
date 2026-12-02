@@ -107,7 +107,7 @@ const userModel = {
         COUNT(CASE WHEN t.status = 'In Progress' THEN 1 END)::int AS in_progress_tasks,
         COUNT(CASE WHEN t.status = 'Pending' THEN 1 END)::int AS pending_tasks
       FROM users u
-      LEFT JOIN tasks t ON t.user_id = u.id
+      LEFT JOIN tasks t ON t.user_id = u.id AND t.deleted_at IS NULL
       GROUP BY u.id
       ORDER BY u.id ASC
     `;

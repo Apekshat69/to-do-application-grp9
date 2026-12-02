@@ -26,6 +26,10 @@ function mapTaskRow(row) {
     completed: row.status === 'Completed',
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     userId: String(row.user_id),
+    ...(row.deleted_at && {
+      deletedAt: new Date(row.deleted_at).toISOString(),
+      deletedOn: new Date(row.deleted_at).toISOString(),
+    }),
     ...(row.user_name && {
       userName: row.user_full_name || row.user_name,
       userEmail: row.user_email,
@@ -42,7 +46,7 @@ const taskModel = {
              c.name AS category_name
       FROM tasks t
       LEFT JOIN categories c ON t.category_id = c.id
-      WHERE t.user_id = $1
+      WHERE t.user_id = $1 AND t.deleted_at IS NULL
     `;
     const params = [userId];
     let idx = 2;
@@ -94,7 +98,7 @@ const taskModel = {
       FROM tasks t
       LEFT JOIN categories c ON t.category_id = c.id
       LEFT JOIN users u ON t.user_id = u.id
-      WHERE t.id = $1
+      WHERE t.id = $1 AND t.deleted_at IS NULL
     `;
     const params = [id];
     if (userId) {
@@ -103,6 +107,16 @@ const taskModel = {
     }
     const result = await db.query(query, params);
     return result.rows[0] ? mapTaskRow(result.rows[0]) : null;
+  },
+
+  async findAnyById(id, userId) {
+    const result = await db.query(
+      `SELECT id, user_id, title, deleted_at
+       FROM tasks
+       WHERE id = $1 AND user_id = $2`,
+      [id, userId]
+    );
+    return result.rows[0] || null;
   },
 
   async create({ userId, categoryId, title, description, status = 'Pending', priority = 'Medium', dueDate }) {
@@ -150,7 +164,7 @@ const taskModel = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
 
     values.push(id);
-    let query = `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${idx++}`;
+    let query = `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${idx++} AND deleted_at IS NULL`;
     if (userId) {
       query += ` AND user_id = $${idx++}`;
       values.push(userId);
@@ -161,6 +175,83 @@ const taskModel = {
     if (result.rows.length === 0) return null;
 
     return this.findById(id);
+  },
+
+  async softDelete(id, userId) {
+    const result = await db.query(
+      `UPDATE tasks
+       SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+       RETURNING id, title, deleted_at`,
+      [id, userId]
+    );
+    return result.rows[0] || null;
+  },
+
+  async findTrashByUserId(userId, filters = {}) {
+    let query = `
+      SELECT t.id, t.user_id, t.category_id, t.title, t.description, t.status, t.priority,
+             t.due_date, t.created_at, t.updated_at, t.deleted_at,
+             c.name AS category_name
+      FROM tasks t
+      LEFT JOIN categories c ON t.category_id = c.id
+      WHERE t.user_id = $1 AND t.deleted_at IS NOT NULL
+    `;
+    const params = [userId];
+    let idx = 2;
+
+    if (filters.priority && filters.priority !== 'all') {
+      query += ` AND t.priority = $${idx++}`;
+      params.push(filters.priority);
+    }
+
+    if (filters.category && filters.category !== 'all') {
+      query += ` AND LOWER(c.name) = LOWER($${idx++})`;
+      params.push(filters.category);
+    }
+
+    if (filters.search) {
+      query += ` AND (t.title ILIKE $${idx} OR t.description ILIKE $${idx})`;
+      params.push(`%${filters.search}%`);
+      idx++;
+    }
+
+    query += ` ORDER BY t.deleted_at DESC, t.id DESC`;
+
+    const result = await db.query(query, params);
+    return result.rows.map(mapTaskRow);
+  },
+
+  async restore(id, userId) {
+    const result = await db.query(
+      `UPDATE tasks
+       SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL
+       RETURNING id`,
+      [id, userId]
+    );
+    if (result.rows.length === 0) return null;
+    return this.findById(id, userId);
+  },
+
+  async permanentDelete(id, userId) {
+    const result = await db.query(
+      `DELETE FROM tasks
+       WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL
+       RETURNING id, title`,
+      [id, userId]
+    );
+    return result.rows[0] || null;
+  },
+
+  async emptyTrash(userId) {
+    const result = await db.query(
+      `DELETE FROM tasks
+       WHERE user_id = $1 AND deleted_at IS NOT NULL
+       RETURNING id`,
+      [userId]
+    );
+    return result.rowCount;
   },
 
   async delete(id, userId = null) {
@@ -177,7 +268,7 @@ const taskModel = {
 
   async clearCompleted(userId) {
     const result = await db.query(
-      `DELETE FROM tasks WHERE user_id = $1 AND status = 'Completed' RETURNING id`,
+      `DELETE FROM tasks WHERE user_id = $1 AND status = 'Completed' AND deleted_at IS NULL RETURNING id`,
       [userId]
     );
     return result.rowCount;
@@ -194,7 +285,7 @@ const taskModel = {
         COUNT(CASE WHEN due_date < $2::date AND status != 'Completed' THEN 1 END)::int AS overdue,
         COUNT(CASE WHEN due_date = $2::date THEN 1 END)::int AS today
       FROM tasks
-      WHERE user_id = $1
+      WHERE user_id = $1 AND deleted_at IS NULL
     `;
     const result = await db.query(query, [userId, today]);
     const row = result.rows[0];
@@ -223,7 +314,7 @@ const taskModel = {
       FROM tasks t
       LEFT JOIN categories c ON t.category_id = c.id
       LEFT JOIN users u ON t.user_id = u.id
-      WHERE 1=1
+      WHERE t.deleted_at IS NULL
     `;
     const params = [];
     let idx = 1;
@@ -265,6 +356,7 @@ const taskModel = {
         COUNT(CASE WHEN status = 'Pending' THEN 1 END)::int AS pending_tasks,
         COUNT(CASE WHEN due_date < $1::date AND status != 'Completed' THEN 1 END)::int AS overdue_tasks
       FROM tasks
+      WHERE deleted_at IS NULL
     `;
     const userCountQuery = `SELECT COUNT(*)::int AS total_users FROM users`;
 
@@ -298,6 +390,7 @@ const taskModel = {
         COUNT(*)::int AS created,
         COUNT(CASE WHEN status = 'Completed' THEN 1 END)::int AS completed
       FROM tasks
+      WHERE deleted_at IS NULL
       GROUP BY month, month_date
       ORDER BY month_date ASC
       LIMIT 12
@@ -318,6 +411,7 @@ const taskModel = {
         COUNT(CASE WHEN status = 'In Progress' THEN 1 END)::int AS in_progress,
         COUNT(CASE WHEN status = 'Pending' THEN 1 END)::int AS pending
       FROM tasks
+      WHERE deleted_at IS NULL
     `;
     const result = await db.query(query);
     const row = result.rows[0];
