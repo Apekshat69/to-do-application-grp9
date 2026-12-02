@@ -188,11 +188,19 @@ async function runTrashTests() {
     await request(server, 'DELETE', `/api/tasks/${t1Id}`, h1);
     const permTrashed = await request(server, 'DELETE', `/api/tasks/${t1Id}/permanent`, h1);
     const permAgain = await request(server, 'DELETE', `/api/tasks/${t1Id}/permanent`, h1);
+    const trashAfterPermanent = await request(server, 'GET', '/api/tasks/trash', h1);
+    const getAfterPermanent = await request(server, 'GET', `/api/tasks/${t1Id}`, h1);
     record(
       7,
       'Permanent Delete Lifecycle (Active -> Trashed -> Gone)',
-      permActive.status === 400 && permTrashed.status === 200 && permAgain.status === 404,
-      `PermActive=${permActive.status}, PermTrashed=${permTrashed.status}, PermAgain=${permAgain.status}`
+      permActive.status === 400 &&
+        permTrashed.status === 200 &&
+        permTrashed.body.success === true &&
+        permAgain.status === 404 &&
+        Array.isArray(trashAfterPermanent.body.tasks) &&
+        trashAfterPermanent.body.tasks.every((task) => String(task.id) !== String(t1Id)) &&
+        getAfterPermanent.status === 404,
+      `PermActive=${permActive.status}, PermTrashed=${permTrashed.status}, PermAgain=${permAgain.status}, TrashAfter=${trashAfterPermanent.body.tasks?.length}, GetAfter=${getAfterPermanent.status}`
     );
 
     // 8. Empty Trash removes only current user's trashed tasks

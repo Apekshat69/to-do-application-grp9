@@ -1,6 +1,7 @@
 import { Injectable, signal, computed, effect, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Task, TaskPriority, TaskCategory, TaskStatus, TaskStats } from '../models/task.model';
+import { Observable, tap } from 'rxjs';
+import { Task, TaskPriority, TaskCategory, TaskStatus, TaskStats, TrashTask } from '../models/task.model';
 import { ToastService } from './toast.service';
 import { AuthService } from './auth.service';
 import { environment } from '../../environments/environment';
@@ -12,6 +13,11 @@ interface TaskResponse {
   tasks?: Task[];
   stats?: TaskStats;
   deletedCount?: number;
+}
+
+interface TrashResponse extends TaskResponse {
+  tasks?: TrashTask[];
+  count?: number;
 }
 
 @Injectable({
@@ -307,6 +313,35 @@ export class TaskService {
         this.toastService.show(errMsg, 'error');
       },
     });
+  }
+
+  // Trash API: GET /api/tasks/trash
+  fetchTrash(): Observable<TrashResponse> {
+    return this.http.get<TrashResponse>(`${this.API_URL}/trash`);
+  }
+
+  // Trash API: PATCH /api/tasks/:id/restore
+  restoreTrashedTask(id: string): Observable<TaskResponse> {
+    return this.http.patch<TaskResponse>(`${this.API_URL}/${id}/restore`, {}).pipe(
+      tap((res) => {
+        if (res.success && res.task) {
+          this.tasks.update((prev) => [
+            res.task!,
+            ...prev.filter((task) => task.id !== res.task!.id),
+          ]);
+        }
+      })
+    );
+  }
+
+  // Trash API: DELETE /api/tasks/:id/permanent
+  permanentlyDeleteTrashedTask(id: string): Observable<TaskResponse> {
+    return this.http.delete<TaskResponse>(`${this.API_URL}/${id}/permanent`);
+  }
+
+  // Trash API: DELETE /api/tasks/trash
+  emptyTrash(): Observable<TaskResponse> {
+    return this.http.delete<TaskResponse>(`${this.API_URL}/trash`);
   }
 
   // Modal helpers

@@ -18,6 +18,11 @@ export interface Task {
   userAvatar?: string;
 }
 
+export interface TrashTask extends Task {
+  deletedAt: string;
+  deletedOn: string;
+}
+
 export interface TaskStats {
   total: number;
   completed: number;

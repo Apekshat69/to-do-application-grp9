@@ -21,7 +21,7 @@
     <button
       class="empty-trash-btn"
       (click)="emptyTrash()"
-      [disabled]="trashedTasks.length === 0">
+      [disabled]="trashedTasks.length === 0 || isMutating">
 
       🗑 Empty Trash
 
@@ -29,9 +29,17 @@
 
   </section>
 
+  @if (isLoading) {
+    <div class="no-results">Loading deleted tasks...</div>
+  } @else if (loadError) {
+    <div class="no-results">
+      {{ loadError }}
+      <button class="restore-btn" (click)="fetchTrash()">Try again</button>
+    </div>
+  }
 
   <!-- Deleted Tasks Section -->
-  @if (trashedTasks.length > 0) {
+  @if (!isLoading && !loadError && trashedTasks.length > 0) {
 
     <section class="tasks-container">
 
@@ -56,7 +64,7 @@
         <div class="bulk-actions">
           <span>{{ selectedIds.length }} selected</span>
 
-          <button class="restore-btn" (click)="restoreSelected()">
+          <button class="restore-btn" (click)="restoreSelected()" [disabled]="isMutating">
             ↶ Restore Selected
           </button>
         </div>
@@ -120,20 +128,22 @@
                   </td>
 
                   <td class="deleted-date">
-                    {{ task.deletedOn }}
+                    {{ task.deletedAt | date:'dd MMM yyyy, hh:mm a' }}
                   </td>
 
                   <td class="action-buttons">
 
                     <button
                       class="restore-btn"
-                      (click)="restoreTask(task.id)">
+                      (click)="restoreTask(task.id)"
+                      [disabled]="isMutating">
                       ↶ Restore
                     </button>
 
                     <button
                       class="delete-btn"
-                      (click)="deleteTask(task.id)">
+                      (click)="deleteTask(task.id)"
+                      [disabled]="isMutating">
                       🗑 Delete
                     </button>
 
@@ -163,7 +173,7 @@
 
 
   <!-- Empty Trash State -->
-  @if (trashedTasks.length === 0) {
+  @if (!isLoading && !loadError && trashedTasks.length === 0) {
 
     <section class="empty-state">
 

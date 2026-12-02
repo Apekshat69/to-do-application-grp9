@@ -359,6 +359,13 @@ const taskController = {
       }
 
       const deleted = await taskModel.permanentDelete(id, req.user.id);
+      if (!deleted) {
+        return res.status(409).json({
+          success: false,
+          message: 'Task could not be permanently deleted because it is no longer in Trash.',
+        });
+      }
+
       res.status(200).json({
         success: true,
         message: `Permanently deleted "${deleted.title}".`,

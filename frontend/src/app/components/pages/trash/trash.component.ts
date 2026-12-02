@@ -1,78 +1,81 @@
 
-import { Component } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
+import { catchError, forkJoin, map, of } from 'rxjs';
+import { TaskService } from '../../../services/task.service';
+import { ToastService } from '../../../services/toast.service';
+import { TrashTask } from '../../../models/task.model';
 
-interface TrashedTask {
-  id: number;
-  title: string;
-  category: string;
-  priority: string;
-  deletedOn: string;
-}
+type RestoreResult =
+  | { id: string; success: true; message: string }
+  | { id: string; success: false; message: string };
 
 @Component({
   selector: 'app-trash',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './trash.component.html',
   styleUrls: ['./trash.component.css']
 })
-export class TrashComponent {
+export class TrashComponent implements OnInit {
+  private taskService = inject(TaskService);
+  private toastService = inject(ToastService);
 
   searchText = '';
+  trashedTasks: TrashTask[] = [];
+  selectedIds: string[] = [];
+  isLoading = false;
+  isMutating = false;
+  loadError = '';
 
-  trashedTasks: TrashedTask[] = [
-    {
-      id: 1,
-      title: 'Complete project report',
-      category: 'Work',
-      priority: 'High',
-      deletedOn: '28 Nov 2026, 04:15 PM'
-    },
-    {
-      id: 2,
-      title: 'Study for DSA',
-      category: 'Study',
-      priority: 'Medium',
-      deletedOn: '27 Nov 2026, 06:20 PM'
-    },
-    {
-      id: 3,
-      title: 'Plan trip to Manali',
-      category: 'Personal',
-      priority: 'Low',
-      deletedOn: '26 Nov 2026, 01:10 PM'
-    },
-    {
-      id: 4,
-      title: 'Buy groceries',
-      category: 'Personal',
-      priority: 'Medium',
-      deletedOn: '25 Nov 2026, 09:45 AM'
-    }
-  ];
+  ngOnInit(): void {
+    this.fetchTrash();
+  }
 
-  selectedIds: number[] = [];
-
-  get filteredTasks(): TrashedTask[] {
+  get filteredTasks(): TrashTask[] {
     return this.trashedTasks.filter(task =>
       task.title.toLowerCase().includes(this.searchText.toLowerCase())
     );
   }
-   get allVisibleSelected(): boolean {
-  return this.filteredTasks.length > 0 &&
-    this.filteredTasks.every(task =>
-      this.selectedIds.includes(task.id)
-    );
-}
 
-  toggleSelection(id: number, event: Event): void {
+  get allVisibleSelected(): boolean {
+    return this.filteredTasks.length > 0 &&
+      this.filteredTasks.every(task => this.selectedIds.includes(task.id));
+  }
+
+  fetchTrash(): void {
+    this.isLoading = true;
+    this.loadError = '';
+
+    this.taskService.fetchTrash().subscribe({
+      next: (res) => {
+        if (!res.success || !Array.isArray(res.tasks)) {
+          this.loadError = 'The server returned an invalid Trash response. Please try again.';
+          this.toastService.show(this.loadError, 'error');
+        } else {
+          this.trashedTasks = res.tasks;
+          this.selectedIds = [];
+        }
+        this.isLoading = false;
+      },
+      error: (error: unknown) => {
+        this.loadError = this.getErrorMessage(error, 'Failed to load deleted tasks.');
+        this.toastService.show(this.loadError, 'error');
+        this.isLoading = false;
+      },
+    });
+  }
+
+  toggleSelection(id: string, event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
 
     if (checked) {
-      this.selectedIds = [...this.selectedIds, id];
+      if (!this.selectedIds.includes(id)) {
+        this.selectedIds = [...this.selectedIds, id];
+      }
     } else {
       this.selectedIds = this.selectedIds.filter(item => item !== id);
     }
@@ -86,21 +89,53 @@ export class TrashComponent {
       : [];
   }
 
-  restoreTask(id: number): void {
-    this.trashedTasks = this.trashedTasks.filter(task => task.id !== id);
-    this.selectedIds = this.selectedIds.filter(item => item !== id);
+  restoreTask(id: string): void {
+    if (this.isMutating) return;
+    this.isMutating = true;
 
-    alert('Task restored successfully!');
+    this.taskService.restoreTrashedTask(id).subscribe({
+      next: (res) => {
+        if (!res.success) {
+          this.toastService.show(res.message || 'Failed to restore task.', 'error');
+        } else {
+          this.removeTasks([id]);
+          this.toastService.show(res.message || 'Task restored successfully.', 'success');
+        }
+        this.isMutating = false;
+      },
+      error: (error: unknown) => {
+        this.toastService.show(this.getErrorMessage(error, 'Failed to restore task.'), 'error');
+        this.isMutating = false;
+      },
+    });
   }
 
-  deleteTask(id: number): void {
+  deleteTask(id: string): void {
+    if (this.isMutating) return;
     const confirmed = confirm(
       'Are you sure you want to permanently delete this task?'
     );
 
     if (confirmed) {
-      this.trashedTasks = this.trashedTasks.filter(task => task.id !== id);
-      this.selectedIds = this.selectedIds.filter(item => item !== id);
+      this.isMutating = true;
+      this.taskService.permanentlyDeleteTrashedTask(id).subscribe({
+        next: (res) => {
+          if (!res.success) {
+            this.toastService.show(res.message || 'Failed to permanently delete task.', 'error');
+          } else {
+            this.removeTasks([id]);
+            this.toastService.show(res.message || 'Task permanently deleted.', 'success');
+          }
+          this.isMutating = false;
+        },
+        error: (error: unknown) => {
+          this.toastService.show(
+            this.getErrorMessage(error, 'Failed to permanently delete task.'),
+            'error'
+          );
+          this.isMutating = false;
+        },
+      });
     }
   }
 
@@ -113,17 +148,45 @@ export class TrashComponent {
     const confirmed = confirm('Restore all selected tasks?');
 
     if (confirmed) {
-      this.trashedTasks = this.trashedTasks.filter(
-        task => !this.selectedIds.includes(task.id)
-      );
+      this.isMutating = true;
+      const selectedIds = [...this.selectedIds];
+      forkJoin(
+        selectedIds.map(id =>
+          this.taskService.restoreTrashedTask(id).pipe(
+            map((res): RestoreResult => res.success
+              ? { id, success: true, message: res.message || 'Task restored successfully.' }
+              : { id, success: false, message: res.message || 'Failed to restore task.' }
+            ),
+            catchError((error: unknown) => of({
+              id,
+              success: false as const,
+              message: this.getErrorMessage(error, 'Failed to restore task.'),
+            }))
+          )
+        )
+      ).subscribe((results) => {
+        const restoredIds = results.filter(result => result.success).map(result => result.id);
+        this.removeTasks(restoredIds);
 
-      this.selectedIds = [];
-      alert('Selected tasks restored successfully!');
+        const failedResults = results.filter(result => !result.success);
+        if (failedResults.length > 0) {
+          this.toastService.show(
+            `${restoredIds.length} task(s) restored; ${failedResults.length} could not be restored. ${failedResults[0].message}`,
+            'error'
+          );
+        } else {
+          this.toastService.show(
+            results.length === 1 ? results[0].message : `${restoredIds.length} tasks restored successfully.`,
+            'success'
+          );
+        }
+        this.isMutating = false;
+      });
     }
   }
 
   emptyTrash(): void {
-    if (this.trashedTasks.length === 0) {
+    if (this.trashedTasks.length === 0 || this.isMutating) {
       return;
     }
 
@@ -132,8 +195,35 @@ export class TrashComponent {
     );
 
     if (confirmed) {
-      this.trashedTasks = [];
-      this.selectedIds = [];
+      this.isMutating = true;
+      this.taskService.emptyTrash().subscribe({
+        next: (res) => {
+          if (!res.success) {
+            this.toastService.show(res.message || 'Failed to empty Trash.', 'error');
+          } else {
+            this.trashedTasks = [];
+            this.selectedIds = [];
+            this.toastService.show(res.message || 'Trash emptied.', 'success');
+          }
+          this.isMutating = false;
+        },
+        error: (error: unknown) => {
+          this.toastService.show(this.getErrorMessage(error, 'Failed to empty Trash.'), 'error');
+          this.isMutating = false;
+        },
+      });
     }
+  }
+
+  private removeTasks(ids: string[]): void {
+    this.trashedTasks = this.trashedTasks.filter(task => !ids.includes(task.id));
+    this.selectedIds = this.selectedIds.filter(id => !ids.includes(id));
+  }
+
+  private getErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) {
+      return error.error?.message || fallback;
+    }
+    return error instanceof Error ? error.message : fallback;
   }
 }
